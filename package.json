@@ -1,0 +1,16 @@
+{
+  "name": "infraz",
+  "version": "0.1.0",
+  "description": "Turn Terraform code into an editable diagram. Diagram and code stay in sync.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/",
+    "check": "node scripts/check.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}
