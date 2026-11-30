@@ -130,3 +130,27 @@ test('templates parse cleanly', () => {
     assert.equal(m.errors.length, 0, `${k}: ${JSON.stringify(m.errors)}`);
   }
 });
+
+test('store: layer colors from .infraz.json must be plain hex', () => {
+  const layer = (id, color) => ({ id, name: id, color, visible: true, locked: false });
+  const meta = {
+    layers: [
+      layer('cat:network', 'red;background-image:url(https://example.com/x)'),
+      layer('L1', 'url(https://example.com/x)'),
+      layer('L2', '#AbC123'),
+      layer('constructor', ['#ffffff']),
+      null,
+    ],
+  };
+  const s = new Store();
+  s.load({ 'main.tf': 'resource "aws_vpc" "main" {}\n', '.infraz.json': JSON.stringify(meta) }, 'untrusted');
+  const colors = Object.fromEntries(s.meta.layers.map((l) => [l.id, l.color]));
+  assert.equal(colors['cat:network'], '#38bdf8');
+  assert.equal(colors.L1, '#8b93a7');
+  assert.equal(colors.L2, '#AbC123');
+  assert.equal(colors.constructor, '#8b93a7');
+  assert.ok(s.meta.layers.every((l) => /^#[0-9a-f]{6}$/i.test(l.color)));
+
+  s.load({ 'main.tf': '', '.infraz.json': '{"layers":"nope"}' }, 'broken');
+  assert.deepEqual(s.meta.layers, []);
+});
