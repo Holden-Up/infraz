@@ -43,7 +43,7 @@ export class Sidebar {
     const sorted = [...groups].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
     this.body.innerHTML = `
       <div class="seg prov-seg">${['aws', 'google', 'azurerm'].map((p) => `<button data-prov="${p}" class="${p === this.provider ? 'active' : ''}" style="--prov:${PROVIDERS[p].color}"><i></i>${{ aws: 'AWS', google: 'GCP', azurerm: 'Azure' }[p]}</button>`).join('')}</div>
-      <label class="search">${iconSvg('search', 14)}<input type="search" placeholder="Search resources…" value="${esc(this.query)}"></label>
+      <label class="search">${iconSvg('search', 14)}<input type="search" name="resource-search" autocomplete="off" placeholder="Search resources…" value="${esc(this.query)}"></label>
       <p class="hint">Drag onto the diagram, or click to add. Drop into a VPC, subnet or resource group to place it there.</p>
       <div class="palette">${sorted.map(([cat, list]) => `
         <div class="pal-group"><h4 style="--cat:${CATEGORIES[cat].color}">${CATEGORIES[cat].label}</h4>
@@ -87,7 +87,7 @@ export class Sidebar {
       <p class="hint">Each resource sits on a layer, by category unless you move it. Hide or lock layers to focus. Right-click a resource to move it to another layer.</p>
       <div class="layers">${layers.map((l) => `
         <div class="layer${l.visible === false ? ' hidden-layer' : ''}" data-id="${esc(l.id)}">
-          <label class="swatch-pick" title="Color"><i style="background:${esc(l.color)}"></i><input type="color" value="${esc(l.color)}"></label>
+          <label class="swatch-pick" title="Color"><i style="background:${esc(l.color)}"></i><input type="color" name="layer-color-${esc(l.id)}" value="${esc(l.color)}"></label>
           <button class="layer-name" title="Click to select its resources, double-click to rename">${esc(l.name)}</button>
           <em>${counts[l.id] || 0}</em>
           <button class="icon-btn sm" data-act="vis" title="${l.visible === false ? 'Show' : 'Hide'}">${iconSvg(l.visible === false ? 'eyeOff' : 'eye', 15)}</button>

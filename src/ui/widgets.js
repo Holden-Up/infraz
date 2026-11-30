@@ -88,8 +88,8 @@ export function prompt({ title, label, value = '', placeholder = '', okLabel = '
     const d = h(`<dialog class="dialog">
       <form method="dialog">
         <h3>${esc(title)}</h3>
-        ${label ? `<label>${esc(label)}</label>` : ''}
-        <input name="v" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">
+        ${label ? `<label for="dialog-input">${esc(label)}</label>` : ''}
+        <input id="dialog-input" name="v" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">
         <p class="dialog-error" hidden></p>
         <div class="dialog-actions">
           <button type="button" class="btn ghost" value="cancel">Cancel</button>

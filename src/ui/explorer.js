@@ -121,7 +121,7 @@ export class Explorer {
     const inputRow = (depth, kind, value) => `
       <div class="ex-row ex-input" style="--d:${depth}">
         <span class="ex-chev"></span>${iconSvg(kind === 'folder' ? 'folder' : 'file', 15)}
-        <input value="${esc(ed?.value ?? value)}" spellcheck="false" autocomplete="off" aria-label="Name">
+        <input name="explorer-name" value="${esc(ed?.value ?? value)}" spellcheck="false" autocomplete="off" aria-label="Name">
         <p class="ex-err" ${ed?.error ? '' : 'hidden'}>${esc(ed?.error || '')}</p>
       </div>`;
 
