@@ -57,6 +57,7 @@ export class Store extends EventTarget {
     this.pendingOps = [];
     this.codeAhead = false;
     this.meta = { ...emptyMeta(), ...(meta || LS.get(`infraz:meta:${name}`, {})) };
+    this.meta.layers = cleanLayers(this.meta.layers);
     this.selection.clear();
     this.selectedEdge = null;
     this.undoStack = [];
@@ -436,6 +437,16 @@ export class Store extends EventTarget {
 
 function emptyMeta() {
   return { positions: {}, layers: [], nodeLayer: {} };
+}
+
+/** Layers come from .infraz.json, which anyone can write. Colors end up in CSS, so only #rrggbb is allowed. */
+function cleanLayers(layers) {
+  if (!Array.isArray(layers)) return [];
+  return layers.filter((l) => l && typeof l.id === 'string').map((l) => {
+    if (typeof l.color === 'string' && /^#[0-9a-f]{6}$/i.test(l.color)) return l;
+    const cat = l.id.replace('cat:', '');
+    return { ...l, color: CATEGORIES[Object.hasOwn(CATEGORIES, cat) ? cat : 'other'].color };
+  });
 }
 
 function layerSort(l) {
