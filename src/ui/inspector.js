@@ -89,15 +89,15 @@ export class Inspector {
     this.host.innerHTML = `
       ${this.head(n.name, subtitle, icon, cat.color)}
       <div class="insp-body">
-        <div class="field"><label>Name</label>
-          <div class="inline"><input class="mono" data-f="name" value="${esc(n.name)}" spellcheck="false"><button class="btn sm" data-act="rename">Rename</button></div></div>
-        <div class="field"><label>Address</label><div class="addr"><code>${esc(n.address)}</code>
+        <div class="field"><label for="insp-name">Name</label>
+          <div class="inline"><input class="mono" id="insp-name" name="resource-name" autocomplete="off" data-f="name" value="${esc(n.name)}" spellcheck="false"><button class="btn sm" data-act="rename">Rename</button></div></div>
+        <div class="field"><span class="label">Address</span><div class="addr"><code>${esc(n.address)}</code>
           <button class="icon-btn sm" data-act="copy" title="Copy address">${iconSvg('copy', 14)}</button></div></div>
         <div class="field two">
-          <div><label>File</label><select data-f="file">${filesInDir.map((p) => `<option ${p === n.file ? 'selected' : ''} value="${esc(p)}">${esc(p.split('/').pop())}</option>`).join('')}</select></div>
-          <div><label>Layer</label><select data-f="layer">${store.meta.layers.map((l) => `<option value="${esc(l.id)}" ${l.id === layer.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></div>
+          <div><label for="insp-file">File</label><select id="insp-file" name="resource-file" data-f="file">${filesInDir.map((p) => `<option ${p === n.file ? 'selected' : ''} value="${esc(p)}">${esc(p.split('/').pop())}</option>`).join('')}</select></div>
+          <div><label for="insp-layer">Layer</label><select id="insp-layer" name="resource-layer" data-f="layer">${store.meta.layers.map((l) => `<option value="${esc(l.id)}" ${l.id === layer.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select></div>
         </div>
-        ${parent ? `<div class="field"><label>Inside</label><button class="chip" data-goto="${esc(parent.id)}">${iconSvg('group', 13)}${esc(parent.address)}</button></div>` : ''}
+        ${parent ? `<div class="field"><span class="label">Inside</span><button class="chip" data-goto="${esc(parent.id)}">${iconSvg('group', 13)}${esc(parent.address)}</button></div>` : ''}
         <div class="row-actions">
           <button class="btn sm" data-act="reveal">${iconSvg('code', 14)} Show code <span class="muted">${esc(n.file.split('/').pop())}:${n.line}</span></button>
           ${n.moduleDir ? `<button class="btn sm" data-act="module">${iconSvg('folderOpen', 14)} Open module</button>` : ''}
@@ -109,7 +109,7 @@ export class Inspector {
             return `<div class="attr${ro ? ' ro' : ''}" data-i="${i}">
               <span class="k" title="${esc(a.path)}">${esc(a.path)}</span>
               ${ro ? `<code class="v" title="Edit multi-line or repeated arguments in the code">${esc(a.value.split('\n')[0])}${a.value.includes('\n') ? ' …' : ''}</code>`
-                : `<input class="v mono" value="${esc(a.value)}" spellcheck="false">`}
+                : `<input class="v mono" name="arg-${esc(a.path)}" autocomplete="off" value="${esc(a.value)}" spellcheck="false">`}
               ${ro ? '' : `<button class="icon-btn sm" data-del="${i}" title="Remove argument">${iconSvg('trash', 13)}</button>`}
             </div>`;
           }).join('')}</div>
@@ -199,8 +199,8 @@ export class Inspector {
     this.host.innerHTML = `
       ${this.head(`${ids.length} selected`, 'Multiple resources', iconSvg('grid', 20), '#7c8cff')}
       <div class="insp-body">
-        <div class="field"><label>Move to layer</label>
-          <select data-f="layer"><option value="">Choose a layer…</option>${store.meta.layers.map((l) => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}</select></div>
+        <div class="field"><label for="insp-sel-layer">Move to layer</label>
+          <select id="insp-sel-layer" name="selection-layer" data-f="layer"><option value="">Choose a layer…</option>${store.meta.layers.map((l) => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}</select></div>
         <button class="btn sm" data-act="new-layer">${iconSvg('layers', 14)} New layer from selection</button>
         <ul class="multi-list">${ids.slice(0, 50).map((id) => `<li><button class="link" data-goto="${esc(id)}">${esc(store.model.nodes.get(id)?.address || id)}</button></li>`).join('')}</ul>
         <div class="danger-zone"><button class="btn sm danger" data-act="delete">${iconSvg('trash', 14)} Delete ${ids.length} resources</button></div>

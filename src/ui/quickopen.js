@@ -23,7 +23,7 @@ export function quickOpen({ items, placeholder = 'Go to file or resource…', in
   const el = document.createElement('div');
   el.className = 'qo';
   el.innerHTML = `<div class="qo-box" role="dialog" aria-label="Quick open">
-    <label class="qo-input">${iconSvg('search', 15)}<input placeholder="${esc(placeholder)}" spellcheck="false" autocomplete="off" value="${esc(initial)}"></label>
+    <label class="qo-input">${iconSvg('search', 15)}<input name="quick-open" placeholder="${esc(placeholder)}" spellcheck="false" autocomplete="off" value="${esc(initial)}"></label>
     <div class="qo-list" role="listbox"></div>
     <div class="qo-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> open</span><span><kbd>@</kbd> resources only</span><span><kbd>Esc</kbd> close</span></div>
   </div>`;

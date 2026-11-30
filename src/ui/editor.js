@@ -79,7 +79,7 @@ export class Editor {
                 <div class="band" hidden></div>
                 <div class="caret-line" hidden></div>
                 <pre class="hl" aria-hidden="true"></pre>
-                <textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Terraform code" aria-autocomplete="list"></textarea>
+                <textarea name="terraform-code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Terraform code" aria-autocomplete="list"></textarea>
                 <span class="measure" aria-hidden="true">0000000000</span>
                 <div class="cmp" role="listbox" hidden></div>
               </div>

@@ -514,7 +514,7 @@ class App {
             <button type="button" class="np-card" data-tpl="${k}" style="--prov:${PROVIDERS[k]?.color || 'var(--accent)'}">
               <i></i><b>${esc(t.label)}</b><small>${esc(t.detail)}</small></button>`).join('')}</div>
           <details class="np-paste"><summary>${iconSvg('code', 14)} Or paste existing Terraform</summary>
-            <textarea spellcheck="false" placeholder='resource "aws_s3_bucket" "logs" {&#10;  bucket = "my-logs"&#10;}'></textarea>
+            <textarea name="pasted-terraform" spellcheck="false" autocomplete="off" placeholder='resource "aws_s3_bucket" "logs" {&#10;  bucket = "my-logs"&#10;}'></textarea>
             <button type="button" class="btn primary" data-act="paste">Create from pasted code</button>
           </details>
           <div class="dialog-actions"><button type="button" class="btn ghost" value="cancel">Cancel</button></div>
