@@ -63,6 +63,16 @@ async function key(k, code, keyCode, modifiers = 0) {
   await sleep(150);
 }
 
+// Type characters one by one, like a person (fires real input events).
+async function type(text) {
+  for (const c of text) {
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: c, text: c, unmodifiedText: c });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: c });
+  }
+  await sleep(120);
+}
+const MOD = 2; // Ctrl
+
 // Screen point helpers evaluated in the page.
 const nodePoint = (id, part = 'card') => evaluate(`
   const g = infraz.canvas.nodeEls.get(${JSON.stringify(id)});
@@ -188,11 +198,113 @@ async function main() {
     assert(!shown, 'still visible');
   });
 
+  await check('explorer shows nested folders and the outline', async () => {
+    await click(await elPoint('#sync-mode [data-mode=live]'));
+    await click(await elPoint('#view-mode [data-view=split]'));
+    await click(await elPoint('.ex-toggle'));
+    const r = await evaluate(`return {
+      dir: !!document.querySelector('.ex-dir[data-dir="modules"]'),
+      sub: !!document.querySelector('.ex-dir[data-dir="modules/database"]'),
+      outline: document.querySelectorAll('.ex-sym').length }`);
+    assert(r.dir && r.sub, 'folders missing ' + JSON.stringify(r));
+    assert(r.outline > 0, 'outline empty');
+  });
+
+  await check('explorer: new file inline, then type a resource with completion', async () => {
+    await evaluate(`infraz.editor.openFile('compute.tf'); infraz.editor.setExplorer(true); return true`);
+    await click(await elPoint('.ex-tools [data-act=new-file]'));
+    await send('Input.insertText', { text: 'storage.tf' });
+    await key('Enter', 'Enter', 13);
+    const st = await evaluate(`return { has: 'storage.tf' in infraz.store.code, active: infraz.editor.active, focused: document.activeElement === infraz.editor.ta }`);
+    assert(st.has && st.active === 'storage.tf' && st.focused, JSON.stringify(st));
+    await type('aws_s3_bu');
+    const pop = await evaluate(`return [...document.querySelectorAll('.cmp-item b')].map((b) => b.textContent)`);
+    assert(pop[0] === 'aws_s3_bucket', 'popup: ' + pop.slice(0, 3).join(', '));
+    await key('Enter', 'Enter', 13);
+    await sleep(700);
+    const r = await evaluate(`return { code: infraz.store.code['storage.tf'], node: [...infraz.store.model.nodes.values()].some((n) => n.file === 'storage.tf' && n.type === 'aws_s3_bucket') }`);
+    assert(/^resource "aws_s3_bucket" "s3_bucket" \{\n  bucket = "s3-bucket"\n\}/.test(r.code), JSON.stringify(r.code));
+    assert(r.node, 'diagram did not get the bucket');
+  });
+
+  await check('typing resource "… completes the type, name and body; brackets auto-close', async () => {
+    await evaluate(`infraz.editor.focusEnd(); return true`);
+    await key('Enter', 'Enter', 13);
+    await type('resource "aws_sqs_q');
+    await key('Enter', 'Enter', 13);
+    const sel = await evaluate(`const t = infraz.editor.ta; return t.value.slice(t.selectionStart, t.selectionEnd)`);
+    assert(/^sqs_queue(_\d+)?$/.test(sel), 'selected name: ' + sel);
+    await type('jobs');
+    await sleep(700);
+    const code = await evaluate(`return infraz.store.code['storage.tf']`);
+    assert(/resource "aws_sqs_queue" "jobs" \{\n  name = "sqs-queue(-\d+)?"\n\}/.test(code), JSON.stringify(code));
+    assert(await evaluate(`return infraz.store.model.nodes.has('|aws_sqs_queue.jobs')`), 'node missing');
+  });
+
+  await check('Ctrl+/ toggles a comment, Alt+Down moves a line', async () => {
+    await evaluate(`infraz.editor.revealLine('storage.tf', 2); return true`);
+    await key('/', 'Slash', 191, MOD);
+    let line = await evaluate(`return infraz.editor.ta.value.split('\\n')[1]`);
+    assert(line.startsWith('  # bucket'), 'not commented: ' + line);
+    await key('/', 'Slash', 191, MOD);
+    await key('ArrowDown', 'ArrowDown', 40, 1); // Alt
+    const lines = await evaluate(`return infraz.editor.ta.value.split('\\n').slice(1, 3)`);
+    assert(lines[0] === '}' && lines[1].trim().startsWith('bucket'), JSON.stringify(lines));
+    await key('ArrowUp', 'ArrowUp', 38, 1);
+  });
+
+  await check('Ctrl+P opens files and resources', async () => {
+    await key('p', 'KeyP', 80, MOD);
+    assert(await evaluate(`return !!document.querySelector('.qo')`), 'palette not open');
+    await send('Input.insertText', { text: 'netw' });
+    await sleep(100);
+    await key('Enter', 'Enter', 13);
+    assert((await evaluate(`return infraz.editor.active`)) === 'network.tf', 'did not open network.tf');
+  });
+
+  await check('rename and move files keep tabs and diagram positions', async () => {
+    await evaluate(`infraz.explorer.startRename('storage.tf'); return true`);
+    await evaluate(`const i = document.querySelector('.ex-input input'); i.select(); return true`);
+    await send('Input.insertText', { text: 'buckets.tf' });
+    await key('Enter', 'Enter', 13);
+    const r = await evaluate(`return { has: 'buckets.tf' in infraz.store.code, gone: !('storage.tf' in infraz.store.code), tab: infraz.editor.open.includes('buckets.tf') }`);
+    assert(r.has && r.gone && r.tab, JSON.stringify(r));
+    const p0 = await evaluate(`return infraz.store.meta.positions['|aws_sqs_queue.jobs']`);
+    await evaluate(`infraz.explorer.moveInto('buckets.tf', 'modules/database'); return true`);
+    const p1 = await evaluate(`return infraz.store.meta.positions['modules/database|aws_sqs_queue.jobs']`);
+    assert(p1 && p1.x === p0.x && p1.y === p0.y, 'position lost');
+    assert(await evaluate(`return infraz.editor.open.includes('modules/database/buckets.tf')`), 'tab not retargeted');
+  });
+
+  await check('new project from a template puts the caret in main.tf', async () => {
+    await evaluate(`infraz.newProject(); return true`);
+    await click(await elPoint('.np [data-tpl=google]'));
+    await sleep(150);
+    const confirm = await evaluate(`return !!document.querySelector('dialog[open] [type=submit]')`);
+    if (confirm) await click(await elPoint('dialog[open] [type=submit]'));
+    await sleep(400);
+    const r = await evaluate(`return { files: Object.keys(infraz.store.code).sort(), active: infraz.editor.active, focused: document.activeElement === infraz.editor.ta, empty: !document.querySelector('.diagram-empty').hidden }`);
+    assert(r.files.join() === 'main.tf,outputs.tf,variables.tf' && r.active === 'main.tf' && r.focused && r.empty, JSON.stringify(r));
+    await type('google_compute_netw');
+    await key('Enter', 'Enter', 13);
+    await sleep(700);
+    assert(await evaluate(`return infraz.store.model.nodes.size === 1 && document.querySelector('.diagram-empty').hidden`), 'network not drawn');
+  });
+
   await check('no uncaught errors', async () => assert(!errors.length, errors.join(' | ')));
 
   if (SHOT) {
-    await click(await elPoint('.layer[data-id="cat:security"] [data-act=vis]'));
-    await evaluate(`infraz.store.select('|aws_instance.app_b'); return true`);
+    // Leave a few resources and an open suggestion list in the picture.
+    for (const t of ['google_compute_subn', 'google_compute_inst']) {
+      await evaluate(`infraz.editor.focusEnd(); return true`);
+      await key('Enter', 'Enter', 13);
+      await type(t);
+      await key('Enter', 'Enter', 13);
+      await sleep(800);
+    }
+    await evaluate(`infraz.store.autoLayout(); infraz.canvas.fit(); infraz.editor.focusEnd(); return true`);
+    await key('Enter', 'Enter', 13);
+    await type('google_compute_fi');
     await sleep(300);
     const { data } = await send('Page.captureScreenshot', { format: 'png' });
     writeFileSync(SHOT, Buffer.from(data, 'base64'));

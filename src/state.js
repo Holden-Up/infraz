@@ -77,6 +77,63 @@ export class Store extends EventTarget {
 
   markSaved() { this.saved = { ...this.code }; this.emit('code', { saved: true }); }
 
+  // ---------------------------------------------------------------- files
+  /** Create a file (or a project when none is open). */
+  createFile(path, text = '') {
+    if (!this.project) return this.load({ [path]: text }, 'untitled');
+    if (path in this.code) return this.toast(`${path} already exists`, 'error');
+    this.snapshot();
+    this.code = { ...this.code, [path]: text };
+    this.afterFileOp();
+  }
+
+  /** Delete files, or whole folders when a path ends with '/'. */
+  deletePaths(paths) {
+    const gone = Object.keys(this.code).filter((p) => paths.some((x) => (x.endsWith('/') ? p.startsWith(x) : p === x)));
+    if (!gone.length) return 0;
+    this.snapshot();
+    const next = { ...this.code };
+    for (const p of gone) delete next[p];
+    this.code = next;
+    this.afterFileOp();
+    return gone.length;
+  }
+
+  /**
+   * Rename or move files. pairs: [[from, to]]; a pair of folders ('a/', 'b/')
+   * moves everything inside. Diagram positions follow the moved resources.
+   */
+  movePaths(pairs) {
+    const moves = [];
+    for (const [from, to] of pairs) {
+      if (from.endsWith('/')) {
+        for (const p of Object.keys(this.code)) if (p.startsWith(from)) moves.push([p, to + p.slice(from.length)]);
+      } else if (from in this.code) moves.push([from, to]);
+    }
+    const real = moves.filter(([a, b]) => a !== b);
+    if (!real.length) return 0;
+    const clash = real.find(([a, b]) => b in this.code && !real.some(([x]) => x === b));
+    if (clash) { this.toast(`${clash[1]} already exists`, 'error'); return 0; }
+    this.snapshot();
+    const next = { ...this.code };
+    for (const [a] of real) delete next[a];
+    for (const [a, b] of real) next[b] = this.code[a];
+    const map = new Map(real);
+    for (const n of [...this.model.nodes.values()]) {
+      const to = map.get(n.file);
+      if (to && dirOf(to) !== n.dir) this.moveId(n.id, nodeId(dirOf(to), n.address));
+    }
+    this.code = next;
+    this.afterFileOp();
+    return real.length;
+  }
+
+  afterFileOp() {
+    // File structure changes are taken by the diagram right away, in both modes.
+    this.refreshDiagram({ quiet: true });
+    this.emit('code', { all: true });
+  }
+
   metaFile() { return JSON.stringify({ version: 1, ...this.meta }, null, 2) + '\n'; }
 
   persistMeta() {

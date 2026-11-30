@@ -114,6 +114,23 @@ export async function saveToDirectory(handle, files, changed) {
   return n;
 }
 
+/** Delete files that were removed or renamed in the app. Missing files are ignored. */
+export async function removeFromDirectory(handle, paths) {
+  let n = 0;
+  for (const path of paths) {
+    const segs = path.split('/');
+    try {
+      let dir = handle;
+      for (const s of segs.slice(0, -1)) dir = await dir.getDirectoryHandle(s);
+      await dir.removeEntry(segs[segs.length - 1]);
+      n++;
+    } catch (e) {
+      if (e.name !== 'NotFoundError') throw e;
+    }
+  }
+  return n;
+}
+
 export function download(name, data, type = 'application/octet-stream') {
   const url = URL.createObjectURL(new Blob([data], { type }));
   const a = Object.assign(document.createElement('a'), { href: url, download: name });

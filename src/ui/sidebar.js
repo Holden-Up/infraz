@@ -1,8 +1,7 @@
-// Left sidebar: Files explorer, resource Palette and Layers.
+// Left sidebar: resource Palette and Layers. Files live in the code pane's explorer.
 import { iconSvg, resourceIconName, RESOURCE_ICONS } from './icons.js';
 import { PALETTE, PROVIDERS, CATEGORIES, categoryOf } from '../catalog.js';
-import { dirOf } from '../hcl/model.js';
-import { esc, prompt, showMenu, confirmDialog } from './widgets.js';
+import { esc, prompt, showMenu } from './widgets.js';
 
 export class Sidebar {
   constructor(host, store, app) {
@@ -15,7 +14,6 @@ export class Sidebar {
     this.collapsedDirs = new Set();
     host.innerHTML = `
       <nav class="side-tabs" role="tablist">
-        <button data-tab="files" role="tab">${iconSvg('folder', 15)}<span>Files</span></button>
         <button data-tab="palette" role="tab">${iconSvg('palette', 15)}<span>Resources</span></button>
         <button data-tab="layers" role="tab">${iconSvg('layers', 15)}<span>Layers</span></button>
       </nav>
@@ -27,86 +25,8 @@ export class Sidebar {
 
   render() {
     this.host.querySelectorAll('.side-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === this.tab));
-    if (this.tab === 'files') this.renderFiles();
-    else if (this.tab === 'palette') this.renderPalette();
+    if (this.tab === 'palette') this.renderPalette();
     else this.renderLayers();
-  }
-
-  // ---------------------------------------------------------------- files
-  renderFiles() {
-    const { store } = this;
-    const paths = Object.keys(store.code).sort((a, b) => dirOf(a).localeCompare(dirOf(b)) || a.localeCompare(b));
-    const dirty = new Set(store.dirtyFiles);
-    const byDir = new Map();
-    for (const p of paths) {
-      const d = dirOf(p);
-      if (!byDir.has(d)) byDir.set(d, []);
-      byDir.get(d).push(p);
-    }
-    const counts = {};
-    for (const n of store.model.nodes.values()) counts[n.file] = (counts[n.file] || 0) + 1;
-    const active = this.app.editor.active;
-    let html = `<div class="side-section-head"><span>${esc(store.project?.name || 'No project')}</span>
-      <button class="icon-btn" data-act="new-file" title="New file">${iconSvg('plus', 15)}</button></div>`;
-    if (!paths.length) html += '<p class="side-empty">Open a folder, zip or sample to begin.</p>';
-    for (const [d, list] of byDir) {
-      const collapsed = this.collapsedDirs.has(d);
-      html += `<div class="tree-dir${collapsed ? ' collapsed' : ''}">
-        <button class="tree-dir-head" data-dir="${esc(d)}">${iconSvg('chevronDown', 13)}${iconSvg(collapsed ? 'folder' : 'folderOpen', 15)}<span>${esc(d || '/')}</span></button>
-        <div class="tree-files">${list.map((p) => `
-          <button class="tree-file${p === active ? ' active' : ''}" data-path="${esc(p)}">
-            ${iconSvg('file', 14)}<span>${esc(p.split('/').pop())}</span>
-            ${dirty.has(p) ? '<i class="dirty" title="Unsaved changes"></i>' : ''}
-            ${counts[p] ? `<em>${counts[p]}</em>` : ''}
-          </button>`).join('')}</div></div>`;
-    }
-    this.body.innerHTML = html;
-    this.body.querySelector('[data-act=new-file]').addEventListener('click', () => this.newFile());
-    this.body.querySelectorAll('.tree-dir-head').forEach((b) => b.addEventListener('click', () => {
-      const d = b.dataset.dir;
-      if (this.collapsedDirs.has(d)) this.collapsedDirs.delete(d); else this.collapsedDirs.add(d);
-      this.renderFiles();
-    }));
-    this.body.querySelectorAll('.tree-file').forEach((b) => {
-      b.addEventListener('click', () => { this.app.showCode(); this.app.editor.openFile(b.dataset.path, { focus: true }); this.renderFiles(); });
-      b.addEventListener('contextmenu', (e) => {
-        e.preventDefault();
-        const p = b.dataset.path;
-        showMenu(e.clientX, e.clientY, [
-          { label: 'Open', icon: 'file', action: () => this.app.editor.openFile(p) },
-          { label: 'Show only this folder', icon: 'target', action: () => this.app.setScope(dirOf(p)) },
-          '-',
-          { label: 'Delete file', icon: 'trash', danger: true, action: () => this.deleteFile(p) },
-        ]);
-      });
-    });
-  }
-
-  async newFile() {
-    const dirs = [...new Set(Object.keys(this.store.code).map(dirOf))];
-    const base = this.store.scope !== '*' ? this.store.scope : dirs[0] || '';
-    const name = await prompt({
-      title: 'New Terraform file', label: 'Path (relative to the project)', value: base ? `${base}/new.tf` : 'new.tf',
-      validate: (v) => (!/\.tf$/.test(v) ? 'File name must end in .tf' : v in this.store.code ? 'File already exists' : null),
-    });
-    if (!name) return;
-    this.store.snapshot();
-    this.store.code = { ...this.store.code, [name]: '' };
-    this.store.refreshDiagram({ quiet: true });
-    this.store.emit('code', { all: true });
-    this.app.editor.openFile(name, { focus: true });
-  }
-
-  async deleteFile(p) {
-    const n = [...this.store.model.nodes.values()].filter((x) => x.file === p).length;
-    const ok = await confirmDialog({ title: `Delete ${p}?`, message: n ? `It defines ${n} resource(s). They will disappear from the diagram.` : 'The file is empty of resources.', okLabel: 'Delete', danger: true });
-    if (!ok) return;
-    this.store.snapshot();
-    const next = { ...this.store.code };
-    delete next[p];
-    this.store.code = next;
-    this.store.refreshDiagram({ quiet: true });
-    this.store.emit('code', { all: true });
   }
 
   // ---------------------------------------------------------------- palette

@@ -4,15 +4,18 @@ import { NODE_W, NODE_H } from './diagram/layout.js';
 import { Editor } from './ui/editor.js';
 import { Sidebar } from './ui/sidebar.js';
 import { Inspector } from './ui/inspector.js';
+import { Explorer } from './ui/explorer.js';
+import { quickOpen } from './ui/quickopen.js';
+import { TEMPLATES } from './templates.js';
 import { iconSvg } from './ui/icons.js';
-import { toast, showMenu, menuFromButton, prompt, confirmDialog, esc } from './ui/widgets.js';
+import { toast, showMenu, menuFromButton, prompt, confirmDialog, esc, h } from './ui/widgets.js';
 import { PALETTE, PROVIDERS, CONTAINERS, findRule, categoryOf, paletteEntry, typeLabel } from './catalog.js';
 import { uniqueName, defaultName } from './hcl/writer.js';
 import { dirOf } from './hcl/model.js';
 import { SAMPLES } from './samples.js';
 import {
   fromFileList, fromDataTransfer, fromDirectoryPicker, canPickDirectory,
-  saveToDirectory, downloadZip, download, META_FILE,
+  saveToDirectory, removeFromDirectory, downloadZip, download, META_FILE,
 } from './io/importers.js';
 
 const LS = {
@@ -37,13 +40,15 @@ class App {
       onDropType: (type, pos, frame) => this.addResource(type, pos, frame),
       onView: (v) => { this.$('#zoom-pct').textContent = `${Math.round(v.k * 100)}%`; },
     });
-    this.editor = new Editor(this.$('.code-host'), this.store, {});
+    this.editor = new Editor(this.$('.code-host'), this.store, this);
+    this.explorer = new Explorer(this.editor.explorerHost, this.store, this);
     this.sidebar = new Sidebar(this.$('.sidebar'), this.store, this);
     this.inspector = new Inspector(this.$('.inspector'), this.store, this);
     this.addPaneButtons();
     this.wireStore();
     this.wireKeys();
     this.wireDrop();
+    this.wirePaste();
     this.applyLayout();
     this.renderAll();
     this.restoreTheme();
@@ -109,6 +114,7 @@ class App {
               <button class="icon-btn sm" data-zoom="fit" title="Fit to screen (F)">${I('fit', 15)}</button>
             </div>
             <div class="welcome"></div>
+            <div class="diagram-empty" hidden>${I('diagram', 28)}<p><b>Nothing to draw yet</b>Type a resource in the code (try <code>aws_vpc</code> and press Enter), or drag one from <i>Resources</i>.</p></div>
             <button class="collapsed-label" data-restore="diagram">${I('diagram', 15)}<span>Diagram</span></button>
           </div>
           <div class="divider" role="separator" aria-orientation="vertical" tabindex="0" title="Drag to resize, double-click to reset"></div>
@@ -208,15 +214,16 @@ class App {
           <div class="welcome-actions">
             <button class="btn primary" data-act="folder">${iconSvg('folderOpen', 16)} Open folder</button>
             <button class="btn" data-act="files">${iconSvg('zip', 16)} Open .zip or files</button>
-            <button class="btn ghost" data-act="blank">${iconSvg('plus', 16)} Start empty</button>
+            <button class="btn ghost" data-act="blank">${iconSvg('code', 16)} Write code</button>
           </div>
         </div>
+        <p class="paste-hint">or paste Terraform anywhere with <kbd>Ctrl</kbd> <kbd>V</kbd></p>
         <p class="or">or try a sample</p>
         <div class="samples">${['aws', 'google', 'azurerm'].map(card).join('')}</div>
       </div>`;
     w.querySelector('[data-act=folder]').addEventListener('click', () => this.openFolder());
     w.querySelector('[data-act=files]').addEventListener('click', () => this.$('#file-input').click());
-    w.querySelector('[data-act=blank]').addEventListener('click', () => this.store.load({ 'main.tf': '' }, 'untitled'));
+    w.querySelector('[data-act=blank]').addEventListener('click', () => this.newProject());
     w.querySelectorAll('[data-sample]').forEach((b) => b.addEventListener('click', () => this.loadSample(b.dataset.sample)));
   }
 
@@ -309,6 +316,8 @@ class App {
     s.addEventListener('toast', (e) => toast(e.detail.message, e.detail.kind));
     s.addEventListener('project', () => {
       this.editor.reset();
+      this.explorer.extraDirs.clear();
+      this.explorer.render();
       this.$('.diagram-pane').classList.add('has-project');
       this.$('.proj').textContent = s.project.name;
       // Point the resource palette at the project's main cloud.
@@ -324,6 +333,9 @@ class App {
       this.renderScope();
       this.inspector.render();
       if (this.sidebar.tab !== 'palette') this.sidebar.render();
+      this.scheduleExplorer();
+      this.editor.onModel();
+      this.$('.diagram-empty').hidden = !s.project || s.model.nodes.size > 0;
       this.revealSelection(false);
       this.renderStatus();
     });
@@ -332,6 +344,7 @@ class App {
       this.canvas.updateSelection();
       this.inspector.render();
       if (this.sidebar.tab === 'layers') this.sidebar.render();
+      this.explorer.renderOutline();
       if (e.detail?.source === 'editor') {
         this.revealSelection(false);
         const id = [...s.selection][0];
@@ -340,7 +353,7 @@ class App {
     });
     s.addEventListener('code', () => {
       this.editor.refresh();
-      if (this.sidebar.tab === 'files') this.sidebar.render();
+      this.scheduleExplorer();
       this.renderStatus();
     });
     s.addEventListener('sync', () => this.renderSync());
@@ -434,7 +447,9 @@ class App {
       { header: 'Samples' },
       ...Object.entries(SAMPLES).map(([k, s]) => ({ label: s.label, swatch: PROVIDERS[k].color, action: () => this.loadSample(k) })),
       '-',
-      { label: 'New empty project', icon: 'plus', action: () => this.confirmDiscard().then((ok) => ok && this.store.load({ 'main.tf': '' }, 'untitled')) },
+      { label: 'New project…', icon: 'plus', action: () => this.newProject() },
+      { label: 'New file…', icon: 'filePlus', kbd: 'Ctrl Alt N', action: () => this.newFile() },
+      { label: 'Go to file…', icon: 'search', kbd: 'Ctrl P', disabled: !this.store.project, action: () => this.quickOpen() },
     ]);
   }
 
@@ -475,6 +490,81 @@ class App {
     if (!(await this.confirmDiscard())) return;
     const s = SAMPLES[k];
     this.store.load({ ...s.files }, s.name);
+  }
+
+  // ---------------------------------------------------------------- write code
+  scheduleExplorer() {
+    if (this._exRaf) return;
+    this._exRaf = requestAnimationFrame(() => { this._exRaf = 0; this.explorer.render(); });
+  }
+
+  newFile() {
+    this.showCode();
+    this.explorer.startNew('new-file', this.store.project ? this.explorer.targetDir() : '');
+  }
+
+  /** Start a project from a template or pasted code, and put the caret in the editor. */
+  async newProject() {
+    const pick = await new Promise((resolve) => {
+      const d = h(`<dialog class="dialog np">
+        <form method="dialog">
+          <h3>New project</h3>
+          <p class="dialog-sub">Start typing Terraform. The diagram draws itself as you write.</p>
+          <div class="np-grid">${Object.entries(TEMPLATES).map(([k, t]) => `
+            <button type="button" class="np-card" data-tpl="${k}" style="--prov:${PROVIDERS[k]?.color || 'var(--accent)'}">
+              <i></i><b>${esc(t.label)}</b><small>${esc(t.detail)}</small></button>`).join('')}</div>
+          <details class="np-paste"><summary>${iconSvg('code', 14)} Or paste existing Terraform</summary>
+            <textarea spellcheck="false" placeholder='resource "aws_s3_bucket" "logs" {&#10;  bucket = "my-logs"&#10;}'></textarea>
+            <button type="button" class="btn primary" data-act="paste">Create from pasted code</button>
+          </details>
+          <div class="dialog-actions"><button type="button" class="btn ghost" value="cancel">Cancel</button></div>
+        </form></dialog>`);
+      document.body.append(d);
+      const done = (v) => { d.close(); d.remove(); resolve(v); };
+      d.querySelector('[value=cancel]').addEventListener('click', () => done(null));
+      d.addEventListener('cancel', (e) => { e.preventDefault(); done(null); });
+      d.querySelectorAll('[data-tpl]').forEach((b) => b.addEventListener('click', () => done({ files: { ...TEMPLATES[b.dataset.tpl].files } })));
+      d.querySelector('[data-act=paste]').addEventListener('click', () => {
+        const t = d.querySelector('textarea').value;
+        if (t.trim()) done({ files: { 'main.tf': t.endsWith('\n') ? t : `${t}\n` } });
+      });
+      d.showModal();
+      d.querySelector('[data-tpl=blank]').focus();
+    });
+    if (!pick || !(await this.confirmDiscard())) return;
+    this.startProject(pick.files, 'untitled');
+  }
+
+  startProject(files, name) {
+    this.store.load(files, name);
+    if (this.view === 'diagram') this.setView('split');
+    this.editor.setExplorer(true);
+    this.editor.openFile('main.tf', { focus: true });
+    this.editor.focusEnd();
+  }
+
+  quickOpen() {
+    const s = this.store;
+    if (!s.project) return;
+    const files = Object.keys(s.code).sort().map((p) => ({
+      label: p.split('/').pop(), detail: dirOf(p) || 'project root', icon: 'file', group: 'Files',
+      run: () => { this.showCode(); this.editor.openFile(p, { focus: true }); },
+    }));
+    const res = [...s.model.nodes.values()].map((n) => ({
+      label: n.address, detail: `${typeLabel(n.type)} · ${n.file}`, icon: 'cube', group: 'Resources',
+      run: () => { s.select(n.id); if (this.view !== 'code') this.canvas.ensureVisible(n.id); },
+    }));
+    quickOpen({ items: [...files, ...res] });
+  }
+
+  wirePaste() {
+    window.addEventListener('paste', (e) => {
+      if (this.store.project || isTyping(e) || document.querySelector('dialog[open]')) return;
+      const t = e.clipboardData?.getData('text/plain');
+      if (!t?.trim()) return;
+      e.preventDefault();
+      this.startProject({ 'main.tf': t.endsWith('\n') ? t : `${t}\n` }, 'pasted');
+    });
   }
 
   wireDrop() {
@@ -530,9 +620,10 @@ class App {
       const removed = s.dirtyFiles.filter((p) => !(p in s.code));
       const files = { ...s.code, [META_FILE]: s.metaFile() };
       const n = await saveToDirectory(s.project.handle, files, [...changed, META_FILE]);
+      const gone = removed.length ? await removeFromDirectory(s.project.handle, removed) : 0;
       s.markSaved();
       this.renderStatus();
-      toast(`Saved ${n - 1} file${n - 1 === 1 ? '' : 's'}${removed.length ? `. Delete ${removed.join(', ')} on disk yourself` : ''}`, 'success');
+      toast(`Saved ${n - 1} file${n - 1 === 1 ? '' : 's'}${gone ? `, deleted ${gone}` : ''}`, 'success');
     } catch (e) {
       toast(`Save failed: ${e.message}`, 'error');
     }
@@ -707,6 +798,9 @@ class App {
       const k = e.key.toLowerCase();
       if (mod && k === 's') { e.preventDefault(); this.save(); return; }
       if (mod && k === 'o') { e.preventDefault(); this.openFolder(); return; }
+      if (mod && k === 'p' && !e.shiftKey) { e.preventDefault(); this.quickOpen(); return; }
+      if (mod && k === 'b') { e.preventDefault(); this.showCode(); this.editor.setExplorer(!this.editor.explorerOpen); return; }
+      if (mod && e.altKey && e.code === 'KeyN') { e.preventDefault(); this.newFile(); return; }
       if (mod && e.key === 'Enter') {
         e.preventDefault();
         if (e.shiftKey) this.store.refreshDiagram(); else this.store.applyToCode();

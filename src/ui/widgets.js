@@ -71,9 +71,11 @@ function buildMenu(items) {
   return m;
 }
 
-document.addEventListener('pointerdown', (e) => { if (openMenu && !e.target.closest('.menu')) closeMenu(); }, true);
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
-window.addEventListener('blur', closeMenu);
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', (e) => { if (openMenu && !e.target.closest('.menu')) closeMenu(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+  window.addEventListener('blur', closeMenu);
+}
 
 export function menuFromButton(btn, items) {
   const r = btn.getBoundingClientRect();
