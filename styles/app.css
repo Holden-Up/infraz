@@ -305,11 +305,15 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-strong); border-bottom-wi
 .diagram-pane:not(.has-project) .welcome { display: grid; place-items: center; }
 .welcome-card { max-width: 620px; width: 100%; text-align: center; }
 .welcome-logo { display: inline-grid; place-items: center; width: 72px; height: 72px; border-radius: 20px; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); margin-bottom: 14px; }
-.welcome h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: -.02em; }
+.welcome h1 { margin: 0 0 2px; font-size: 28px; letter-spacing: -.02em; }
+.welcome h2 { margin: 0 0 8px; font-size: 17px; font-weight: 600; color: var(--text-muted); }
 .welcome-card > p { margin: 0 auto 22px; max-width: 480px; color: var(--text-muted); font-size: 14px; }
 .dropzone { padding: 24px; border: 1.5px dashed var(--border-strong); border-radius: 16px; background: color-mix(in srgb, var(--panel) 70%, transparent); color: var(--text-muted); display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .dropzone p { margin: 6px 0 14px; color: var(--text); }
 .welcome-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.gh-form { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.gh-form input { flex: 1; min-width: 220px; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--panel-2); outline: none; }
+.gh-form input:focus { border-color: var(--accent); }
 .or { margin: 22px 0 10px; color: var(--text-faint); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
 .samples { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
 .sample { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 14px 14px 14px 18px; text-align: left; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); overflow: hidden; transition: transform .12s, border-color .12s; }

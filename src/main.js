@@ -17,6 +17,7 @@ import {
   fromFileList, fromDataTransfer, fromDirectoryPicker, canPickDirectory,
   saveToDirectory, removeFromDirectory, downloadZip, download, META_FILE,
 } from './io/importers.js';
+import { fromGitHub } from './io/github.js';
 
 const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -57,6 +58,11 @@ class App {
     if (['light', 'dark'].includes(params.get('theme'))) { document.documentElement.dataset.theme = params.get('theme'); this.paintThemeButton(); }
     const sample = params.get('sample');
     if (sample && SAMPLES[sample]) this.store.load({ ...SAMPLES[sample].files }, SAMPLES[sample].name);
+    const repo = params.get('repo');
+    if (repo) {
+      this.$('.gh-form input').value = repo;
+      this.openGitHub(repo);
+    }
   }
 
   // ---------------------------------------------------------------- chrome
@@ -206,7 +212,8 @@ class App {
     w.innerHTML = `
       <div class="welcome-card">
         <div class="welcome-logo">${iconSvg('logo', 40)}</div>
-        <h1>Terraform, drawn.</h1>
+        <h1>Infraz</h1>
+        <h2>Terraform, drawn.</h2>
         <p>Open a Terraform project and edit it as a diagram. Changes flow both ways between the diagram and the code.</p>
         <div class="dropzone" tabindex="0">
           ${iconSvg('upload', 26)}
@@ -217,6 +224,10 @@ class App {
             <button class="btn ghost" data-act="blank">${iconSvg('code', 16)} Write code</button>
           </div>
         </div>
+        <form class="gh-form">
+          <input name="github-repo" aria-label="GitHub repository" placeholder="owner/repo or GitHub URL" spellcheck="false" autocomplete="off" required>
+          <button class="btn" type="submit">${iconSvg('download', 16)} Open from GitHub</button>
+        </form>
         <p class="paste-hint">or paste Terraform anywhere with <kbd>Ctrl</kbd> <kbd>V</kbd></p>
         <p class="or">or try a sample</p>
         <div class="samples">${['aws', 'google', 'azurerm'].map(card).join('')}</div>
@@ -224,6 +235,13 @@ class App {
     w.querySelector('[data-act=folder]').addEventListener('click', () => this.openFolder());
     w.querySelector('[data-act=files]').addEventListener('click', () => this.$('#file-input').click());
     w.querySelector('[data-act=blank]').addEventListener('click', () => this.newProject());
+    w.querySelector('.gh-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const button = e.target.querySelector('button');
+      button.disabled = true;
+      await this.openGitHub(e.target.querySelector('input').value);
+      button.disabled = false;
+    });
     w.querySelectorAll('[data-sample]').forEach((b) => b.addEventListener('click', () => this.loadSample(b.dataset.sample)));
   }
 
@@ -443,6 +461,7 @@ class App {
     menuFromButton(btn, [
       { label: 'Open folder…', icon: 'folderOpen', kbd: 'Ctrl O', action: () => this.openFolder() },
       { label: 'Open .zip or .tf files…', icon: 'zip', action: () => this.$('#file-input').click() },
+      { label: 'Open from GitHub…', icon: 'download', action: () => this.askGitHub() },
       '-',
       { header: 'Samples' },
       ...Object.entries(SAMPLES).map(([k, s]) => ({ label: s.label, swatch: PROVIDERS[k].color, action: () => this.loadSample(k) })),
@@ -484,6 +503,24 @@ class App {
       toast(e.message, 'error');
     }
     input.value = '';
+  }
+
+  async askGitHub() {
+    const repo = await prompt({ title: 'Open from GitHub', label: 'Public repository (owner/repo or URL)', placeholder: 'owner/repo', okLabel: 'Open' });
+    if (repo) await this.openGitHub(repo);
+  }
+
+  async openGitHub(input) {
+    toast('Looking for Terraform files on GitHub…');
+    try {
+      const r = await fromGitHub(input);
+      // Asked after the download, so edits made while it ran are protected too.
+      if (!(await this.confirmDiscard())) return;
+      this.store.load(r.files, r.name);
+      if (r.truncated) toast('This repository is very large: some files may be missing. Paste the URL of one folder instead.', 'error');
+    } catch (e) {
+      toast(e.message, 'error');
+    }
   }
 
   async loadSample(k) {

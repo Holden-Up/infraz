@@ -4,6 +4,7 @@
 Changes flow both ways between the diagram and the code.
 
 - **Bring your code:** a whole folder (subfolders and modules included), a `.zip`, or loose `.tf` files. Drag and drop works too.
+- **Or point it at GitHub:** enter a public repository and Infraz finds its Terraform files.
 - **Or write it here:** start a blank project or one with AWS, Google Cloud or Azure provider setup, or paste Terraform anywhere. The diagram draws itself as you type.
 - **A light code editor:**
   - Explorer with nested folders. Create, rename, duplicate and delete files and folders inline. Drag a file into another folder to move it. Each folder is a module.
@@ -37,8 +38,8 @@ Infraz is a static web app with a tiny Node server. It has no dependencies and n
 - **A modern browser.** Chrome or Edge is recommended: they can save straight back to the folder you opened.
   Firefox and Safari work too, but save by downloading a `.zip`.
 
-You don't need Terraform, cloud credentials or an internet connection. Infraz never runs Terraform and never contacts a cloud.
-The only external request is for the Inter and JetBrains Mono fonts. Without them the app falls back to system fonts.
+You don't need Terraform or cloud credentials. Infraz never runs Terraform and never contacts a cloud.
+It works offline, except for opening a GitHub repository. The only other external request is for the Inter and JetBrains Mono fonts. Without them the app falls back to system fonts.
 
 ### 2. Get the code
 
@@ -73,11 +74,17 @@ Go to <http://127.0.0.1:5173> and choose how to start:
 | You want to… | Do this |
 |---|---|
 | Diagram an existing project | **Open folder** (subfolders become modules), **Open .zip or files**, or drag a folder or `.zip` onto the window |
+| Diagram a public GitHub repository | Enter `owner/repo` or its URL, then **Open from GitHub**. A `/tree/<branch>/<folder>` URL opens just that folder |
 | Write Terraform from scratch | **Write code**, then pick *Blank*, *AWS*, *Google Cloud* or *Azure*. Or paste Terraform with `Ctrl V` |
 | Just look around | Pick one of the sample projects |
 
 Samples open directly from the URL too: <http://127.0.0.1:5173/?sample=aws> (or `google`, `azurerm`).
 Add `&view=diagram|split|code` and `&theme=light|dark` to choose the layout and theme.
+
+A repository opens from the URL as well: <http://127.0.0.1:5173/?repo=owner/repo>.
+
+GitHub import reads public repositories only, up to 400 Terraform files. GitHub allows 60 API requests an hour without signing in, and opening a repository usually takes two.
+Changes are not pushed back to GitHub: save them as a `.zip` or into a folder.
 
 ### 5. Save your work
 
@@ -156,7 +163,7 @@ src/
   diagram/          SVG canvas (pan, zoom, drag, connect, frames) and auto-layout
   ui/               editor, explorer, completion, quick open, sidebar, inspector, menus and dialogs
   templates.js      starter projects for "New project"
-  io/               folder, zip and drag-and-drop import; save to disk; zip writer
+  io/               folder, zip, drag-and-drop and GitHub import; save to disk; zip writer
 ```
 
 The code is the source of truth. A diagram edit becomes an *operation* such as `{t: 'connect', from, to}`.
