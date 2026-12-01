@@ -151,22 +151,24 @@ function getAttr(files, id, path) {
   return w.block.attrs.find((a) => a.key === w.key) || null;
 }
 
+/** Cut an argument out of the source, with its whole line when it has the line to itself. */
+function cutAttr(src, attr) {
+  const ls = lineStart(src, attr.start);
+  const aloneBefore = !src.slice(ls, attr.start).trim();
+  const le = lineEndAt(src, attr.valueEnd);
+  const restOfLine = src.slice(attr.valueEnd, le).trim();
+  if (aloneBefore && (!restOfLine || restOfLine.startsWith('#') || restOfLine.startsWith('//'))) {
+    return splice(src, ls, Math.min(le + 1, src.length), '');
+  }
+  return splice(src, attr.start, attr.valueEnd, '');
+}
+
 export function removeAttr(files, id, path) {
   const { path: file, src, block } = locate(files, id);
   const w = walkPath(block, path);
   const attr = w.missing.length ? null : w.block.attrs.find((a) => a.key === w.key);
   if (!attr) return { files, error: `${path} is not set` };
-  const ls = lineStart(src, attr.start);
-  const aloneBefore = !src.slice(ls, attr.start).trim();
-  const le = lineEndAt(src, attr.valueEnd);
-  const restOfLine = src.slice(attr.valueEnd, le).trim();
-  let out;
-  if (aloneBefore && (!restOfLine || restOfLine.startsWith('#') || restOfLine.startsWith('//'))) {
-    out = splice(src, ls, Math.min(le + 1, src.length), '');
-  } else {
-    out = splice(src, attr.start, attr.valueEnd, '');
-  }
-  return { files: { ...files, [file]: out } };
+  return { files: { ...files, [file]: cutAttr(src, attr) } };
 }
 
 function addToList(files, id, path, item) {
@@ -197,15 +199,123 @@ export function connect(files, from, to) {
     return { ...r, message: r.message || r.error ? r.message : `No direct argument links these types: added depends_on = [${dstAddr}]`, attr: 'depends_on', from: src, to: dst };
   }
   const expr = refExpr(rule, dstAddr);
-  const r = rule.form === 'list' ? addToList(files, src, rule.attr, expr) : setAttr(files, src, rule.attr, expr);
-  return { ...r, message: r.message || `${splitId(src).address}.${rule.attr} = ${rule.form === 'list' ? `[… ${expr}]` : expr}`, attr: rule.attr, from: src, to: dst };
+  if (rule.route) {
+    const point = rule.route === 'block' ? connectTableRoute : connectRoute;
+    return { ...point(files, src, rule.attr.split('.').pop(), expr), attr: rule.attr, from: src, to: dst };
+  }
+  if (rule.oneKind) {
+    const copies = locate(files, src).block.blocks.filter((x) => x.type === rule.oneKind);
+    const others = rule.replaces.map((p) => p.split('.').pop());
+    if (copies.length > 1 && copies.some((x) => x.attrs.some((attr) => others.includes(attr.key)))) {
+      return { files, error: `${splitId(src).address} has several ${rule.oneKind} blocks of another kind; edit them in the code` };
+    }
+  }
+  let base = files;
+  const removed = [];
+  for (const path of rule.replaces || []) {
+    if (!getAttr(base, src, path)) continue;
+    base = removeAttr(base, src, path).files;
+    removed.push(path.split('.').pop());
+  }
+  const r = rule.form === 'list' ? addToList(base, src, rule.attr, expr) : setAttr(base, src, rule.attr, expr);
+  if (!r.error && !r.message) r.files = completeConnection(r.files, src, rule);
+  const done = `${splitId(src).address}.${rule.attr} = ${rule.form === 'list' ? `[… ${expr}]` : expr}${removed.length ? `; removed ${removed.join(', ')}` : ''}`;
+  return { ...r, message: r.message || done, attr: rule.attr, from: src, to: dst };
+}
+
+/** Remove a nested block, without leaving a blank line before the closing brace. */
+function cutBlock(src, block) {
+  const [s, e] = blockRange(src, block);
+  let before = src.slice(0, s);
+  const after = src.slice(e);
+  if (/^\s*\}/.test(after)) before = before.replace(/\n[ \t]*\n$/, '\n');
+  return tidyBlankLines(before + after);
+}
+
+/** Write the other arguments a connection needs. */
+function completeConnection(files, id, { set = {}, defaults = {} }) {
+  let out = files;
+  for (const [path, value] of Object.entries(set)) out = setAttr(out, id, path, value).files;
+  for (const [path, value] of Object.entries(defaults)) if (!getAttr(out, id, path)) out = setAttr(out, id, path, value).files;
+  return out;
+}
+
+const TABLE_DESTINATIONS = ['cidr_block', 'ipv6_cidr_block', 'destination_prefix_list_id'];
+const ROUTE_DESTINATIONS = ['destination_cidr_block', 'destination_ipv6_cidr_block', 'destination_prefix_list_id'];
+const ROUTE_TARGETS = ['gateway_id', 'nat_gateway_id', 'transit_gateway_id', 'vpc_peering_connection_id', 'network_interface_id',
+  'egress_only_gateway_id', 'vpc_endpoint_id', 'carrier_gateway_id', 'local_gateway_id', 'core_network_arn', 'odb_network_arn'];
+
+const argOf = (block, keys) => block.attrs.find((a) => keys.includes(a.key));
+
+/**
+ * A route has exactly one destination and one target. Give the route `pick`
+ * returns this target in place of any other, and a default destination if it has none.
+ */
+function retarget(files, id, pick, key, expr, destinations) {
+  const { path, src, block } = locate(files, id);
+  const route = pick(block);
+  const { address } = splitId(id);
+  const old = route.attrs.filter((a) => ROUTE_TARGETS.includes(a.key));
+  const complete = argOf(route, destinations);
+  const width = Math.max(key.length, destinations[0].length);
+  const destination = `${destinations[0].padEnd(width)} = "0.0.0.0/0"`;
+  let out = src;
+  if (!old.length) {
+    out = insertInBody(src, route, complete ? `${key} = ${expr}` : `${destination}\n${key.padEnd(width)} = ${expr}`);
+  } else {
+    // Back to front, so earlier positions stay valid.
+    for (const a of old.slice(1).reverse()) out = cutAttr(out, a);
+    out = splice(out, old[0].start, old[0].valueEnd, `${key} = ${expr}`);
+  }
+  let next = { ...files, [path]: out };
+  if (old.length && !complete) {
+    const again = locate(next, id);
+    next = { ...next, [path]: insertInBody(again.src, pick(again.block), destination) };
+  }
+  const replaced = old.map((a) => a.value.trim()).filter((v) => v !== expr);
+  return { files: next, message: `${address}: route now uses ${expr}${replaced.length ? ` instead of ${replaced.join(', ')}` : ''}` };
+}
+
+/** An aws_route resource is a single route. */
+function connectRoute(files, id, key, expr) {
+  const { block } = locate(files, id);
+  const targets = block.attrs.filter((a) => ROUTE_TARGETS.includes(a.key));
+  const done = targets.length === 1 && targets[0].key === key && targets[0].value.trim() === expr && argOf(block, ROUTE_DESTINATIONS);
+  return done ? { files, message: 'Already connected' } : retarget(files, id, (b) => b, key, expr, ROUTE_DESTINATIONS);
+}
+
+/**
+ * In a route table, complete an unfinished route, retarget the default route,
+ * or else add a default route.
+ */
+function connectTableRoute(files, id, key, expr) {
+  const { path, src, block } = locate(files, id);
+  const { address } = splitId(id);
+  if (block.attrs.some((a) => a.key === 'route')) return { files, error: `${address} sets route as an argument; edit it in the code` };
+  const routesIn = (b) => b.blocks.filter((x) => x.type === 'route');
+  const routes = routesIn(block);
+  if (routes.some((r) => argOf(r, [key])?.value.trim() === expr)) return { files, message: 'Already connected' };
+  const index = [
+    (r) => !argOf(r, ROUTE_TARGETS),
+    (r) => !argOf(r, TABLE_DESTINATIONS),
+    (r) => argOf(r, ['cidr_block'])?.value.trim() === '"0.0.0.0/0"',
+  ].reduce((found, test) => (found >= 0 ? found : routes.findIndex(test)), -1);
+  if (index >= 0) return retarget(files, id, (b) => routesIn(b)[index], key, expr, TABLE_DESTINATIONS);
+  const width = Math.max(key.length, 'cidr_block'.length);
+  const text = `route {\n  ${'cidr_block'.padEnd(width)} = "0.0.0.0/0"\n  ${key.padEnd(width)} = ${expr}\n}`;
+  return { files: { ...files, [path]: insertInBody(src, block, text, 'end') }, message: `${address}: added a route to ${expr}` };
 }
 
 export function disconnect(files, from, to, path) {
   const toAddr = splitId(to).address;
+  const re = refRegex(toAddr);
+  const fromType = typeOfAddress(splitId(from).address);
+  // A route without its target is invalid, as is a trigger without its source: remove the whole block.
+  const rule = findRule(fromType, typeOfAddress(toAddr));
+  const owned = fromType === 'aws_route_table' && path.startsWith('route.') ? 'route' : rule?.attr === path ? rule.owns : null;
+  if (owned) return removeOwnedBlocks(files, from, owned, path.slice(owned.length + 1), re);
   const attr = getAttr(files, from, path);
   if (!attr) return { files, error: `${path} not found` };
-  const re = refRegex(toAddr);
   const items = splitTopLevel(attr.value);
   if (items) {
     const keep = items.filter((x) => !re.test(x));
@@ -216,6 +326,19 @@ export function disconnect(files, from, to, path) {
   }
   if (!re.test(attr.value)) return { files, error: 'Reference not found' };
   return { ...removeAttr(files, from, path), message: `Removed ${path}` };
+}
+
+/** Remove every `type` block of a resource whose `key` argument matches. */
+function removeOwnedBlocks(files, id, type, key, re) {
+  let out = files, removed = 0;
+  for (;;) {
+    const { path, src, block } = locate(out, id);
+    const match = block.blocks.find((b) => b.type === type && b.attrs.some((a) => a.key === key && re.test(a.value)));
+    if (!match) break;
+    out = { ...out, [path]: cutBlock(src, match) };
+    removed++;
+  }
+  return removed ? { files: out, message: `Removed the ${type} block` } : { files, error: 'Reference not found' };
 }
 
 /** Range of a top-level block including directly preceding comment lines. */

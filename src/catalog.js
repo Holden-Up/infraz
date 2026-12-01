@@ -70,14 +70,32 @@ export const CONTAINERS = {
   google_compute_subnetwork: ['subnetwork', 'network_interface.subnetwork'],
   azurerm_resource_group: ['resource_group_name'],
   azurerm_virtual_network: ['virtual_network_name'],
-  azurerm_subnet: ['subnet_id', 'ip_configuration.subnet_id', 'default_node_pool.vnet_subnet_id', 'delegated_subnet_id'],
+  azurerm_subnet: ['subnet_id', 'ip_configuration.subnet_id', 'default_node_pool.vnet_subnet_id', 'vnet_subnet_id', 'delegated_subnet_id', 'virtual_network_subnet_id',
+    'frontend_ip_configuration.subnet_id', 'gateway_ip_configuration.subnet_id', 'infrastructure_subnet_id'],
 };
 
 export const isContainerType = (t) => Object.hasOwn(CONTAINERS, t);
 
-// Connection rules: [fromTypeRegex, toType, attrPath, form, valueSuffixOrTemplate]
+// Connection rules: [fromTypeRegex, toType, attrPath, form, valueSuffixOrTemplate, extra]
 // form: 'scalar' | 'list'. A template uses REF for the target address.
+// extra lists other arguments the connection needs: `set` is always written,
+// `defaults` only when missing, and `replaces` names arguments that are removed.
+// `owns` names a block that only exists for the connection, so it goes when the connection does.
+// `route` marks a route, either a 'block' of a route table or a whole 'resource':
+// the writer keeps it to one target and gives it a destination.
+// `oneKind` names a repeatable block whose copies must all be of the same kind.
+// Name every source type that has the argument: types without a rule get depends_on.
 const S = 'scalar', L = 'list';
+const flag = (path) => ({ set: { [path]: 'true' } });
+// An Azure load balancer is public or internal, never both: connecting one kind removes the other's arguments.
+const frontend = (...others) => ({
+  defaults: { 'frontend_ip_configuration.name': '"internal"' },
+  replaces: others.map((arg) => `frontend_ip_configuration.${arg}`),
+  oneKind: 'frontend_ip_configuration',
+});
+const PUBLIC_FRONTEND = ['public_ip_address_id', 'public_ip_prefix_id'];
+const INTERNAL_FRONTEND = ['subnet_id', 'private_ip_address', 'private_ip_address_allocation', 'private_ip_address_version', 'zones'];
+const trigger = (eventType) => ({ set: { 'event_trigger.event_type': `"${eventType}"` }, owns: 'event_trigger' });
 const RULES = [
   // ---------- AWS
   [/^aws_db_instance$/, 'aws_db_subnet_group', 'db_subnet_group_name', S, '.name'],
@@ -94,9 +112,12 @@ const RULES = [
   [/^aws_lambda_function$/, 'aws_security_group', 'vpc_config.security_group_ids', L, '.id'],
   [/^aws_eks_cluster$/, 'aws_security_group', 'vpc_config.security_group_ids', L, '.id'],
   [/^aws_ecs_service$/, 'aws_security_group', 'network_configuration.security_groups', L, '.id'],
-  [/^aws_(lb|elb|elasticache_cluster)$/, 'aws_security_group', 'security_groups', L, '.id'],
+  [/^aws_(lb|elb)$/, 'aws_security_group', 'security_groups', L, '.id'],
+  [/^aws_elasticache_(cluster|replication_group)$/, 'aws_security_group', 'security_group_ids', L, '.id'],
   [/^aws_(security_group_rule|vpc_security_group_ingress_rule|vpc_security_group_egress_rule)$/, 'aws_security_group', 'security_group_id', S, '.id'],
-  [/^aws_(instance|db_instance|rds_cluster|launch_template|elasticache_replication_group|vpc_endpoint|mq_broker|docdb_cluster|neptune_cluster|redshift_cluster|network_interface)$/, 'aws_security_group', 'vpc_security_group_ids', L, '.id'],
+  [/^aws_vpc_endpoint$/, 'aws_security_group', 'security_group_ids', L, '.id'],
+  [/^aws_(network_interface|mq_broker)$/, 'aws_security_group', 'security_groups', L, '.id'],
+  [/^aws_(instance|db_instance|rds_cluster|launch_template|docdb_cluster|neptune_cluster|redshift_cluster)$/, 'aws_security_group', 'vpc_security_group_ids', L, '.id'],
   [/^aws_(subnet|security_group|internet_gateway|egress_only_internet_gateway|route_table|default_route_table|lb_target_group|vpc_endpoint|network_acl|vpn_gateway|vpc_ipv4_cidr_block_association|flow_log|ec2_[a-z_]+)$/, 'aws_vpc', 'vpc_id', S, '.id'],
   [/^aws_instance$/, 'aws_iam_instance_profile', 'iam_instance_profile', S, '.name'],
   [/^aws_iam_instance_profile$/, 'aws_iam_role', 'role', S, '.name'],
@@ -119,10 +140,10 @@ const RULES = [
   [/^aws_autoscaling_group$/, 'aws_lb_target_group', 'target_group_arns', L, '.arn'],
   [/^aws_route_table_association$/, 'aws_route_table', 'route_table_id', S, '.id'],
   [/^aws_route$/, 'aws_route_table', 'route_table_id', S, '.id'],
-  [/^aws_route$/, 'aws_internet_gateway', 'gateway_id', S, '.id'],
-  [/^aws_route$/, 'aws_nat_gateway', 'nat_gateway_id', S, '.id'],
-  [/^aws_route_table$/, 'aws_internet_gateway', 'route.gateway_id', S, '.id'],
-  [/^aws_route_table$/, 'aws_nat_gateway', 'route.nat_gateway_id', S, '.id'],
+  [/^aws_route$/, 'aws_internet_gateway', 'gateway_id', S, '.id', { route: 'resource' }],
+  [/^aws_route$/, 'aws_nat_gateway', 'nat_gateway_id', S, '.id', { route: 'resource' }],
+  [/^aws_route_table$/, 'aws_internet_gateway', 'route.gateway_id', S, '.id', { route: 'block' }],
+  [/^aws_route_table$/, 'aws_nat_gateway', 'route.nat_gateway_id', S, '.id', { route: 'block' }],
   [/^aws_nat_gateway$/, 'aws_eip', 'allocation_id', S, '.id'],
   [/^aws_eip$/, 'aws_instance', 'instance', S, '.id'],
   [/^aws_s3_bucket_/, 'aws_s3_bucket', 'bucket', S, '.id'],
@@ -144,8 +165,15 @@ const RULES = [
   [/^aws_route53_record$/, 'aws_lb', 'alias.name', S, '.dns_name'],
   [/^aws_route53_record$/, 'aws_cloudfront_distribution', 'alias.name', S, '.domain_name'],
   [/^aws_kms_alias$/, 'aws_kms_key', 'target_key_id', S, '.key_id'],
-  [/^aws_(db_instance|rds_cluster)$/, 'aws_kms_key', 'kms_key_id', S, '.arn'],
-  [/^aws_/, 'aws_kms_key', 'kms_key_id', S, '.arn'],
+  [/^aws_(db_instance|rds_cluster|docdb_cluster)$/, 'aws_kms_key', 'kms_key_id', S, '.arn', flag('storage_encrypted')],
+  [/^aws_(efs_file_system|ebs_volume|redshift_cluster)$/, 'aws_kms_key', 'kms_key_id', S, '.arn', flag('encrypted')],
+  [/^aws_elasticache_replication_group$/, 'aws_kms_key', 'kms_key_id', S, '.arn', flag('at_rest_encryption_enabled')],
+  [/^aws_(cloudwatch_log_group|secretsmanager_secret|cloudtrail|s3_object|ebs_snapshot_copy|sagemaker_notebook_instance)$/, 'aws_kms_key', 'kms_key_id', S, '.arn'],
+  [/^aws_(neptune_cluster|backup_vault)$/, 'aws_kms_key', 'kms_key_arn', S, '.arn'],
+  [/^aws_(sqs_queue|sns_topic)$/, 'aws_kms_key', 'kms_master_key_id', S, '.arn'],
+  [/^aws_lambda_function$/, 'aws_kms_key', 'kms_key_arn', S, '.arn'],
+  [/^aws_dynamodb_table$/, 'aws_kms_key', 'server_side_encryption.kms_key_arn', S, '.arn', flag('server_side_encryption.enabled')],
+  [/^aws_ecr_repository$/, 'aws_kms_key', 'encryption_configuration.kms_key', S, '.arn', { set: { 'encryption_configuration.encryption_type': '"KMS"' } }],
   // ---------- Google Cloud
   [/^google_compute_subnetwork$/, 'google_compute_network', 'network', S, '.id'],
   [/^google_compute_(firewall|router|route|global_address)$/, 'google_compute_network', 'network', S, '.name'],
@@ -158,8 +186,10 @@ const RULES = [
   [/^google_sql_(database|user)$/, 'google_sql_database_instance', 'instance', S, '.name'],
   [/^google_storage_bucket_(object|iam_member|iam_binding)$/, 'google_storage_bucket', 'bucket', S, '.name'],
   [/^google_pubsub_subscription$/, 'google_pubsub_topic', 'topic', S, '.id'],
-  [/^google_cloudfunctions2?_function$/, 'google_storage_bucket', 'source_archive_bucket', S, '.name'],
-  [/^google_cloudfunctions2?_function$/, 'google_pubsub_topic', 'event_trigger.pubsub_topic', S, '.id'],
+  [/^google_cloudfunctions_function$/, 'google_storage_bucket', 'source_archive_bucket', S, '.name'],
+  [/^google_cloudfunctions2_function$/, 'google_storage_bucket', 'build_config.source.storage_source.bucket', S, '.name'],
+  [/^google_cloudfunctions_function$/, 'google_pubsub_topic', 'event_trigger.resource', S, '.id', { ...trigger('google.pubsub.topic.publish'), replaces: ['trigger_http'] }],
+  [/^google_cloudfunctions2_function$/, 'google_pubsub_topic', 'event_trigger.pubsub_topic', S, '.id', trigger('google.cloud.pubsub.topic.v1.messagePublished')],
   [/^google_cloud_run_v2_service$/, 'google_service_account', 'template.service_account', S, '.email'],
   [/^google_project_iam_member$/, 'google_service_account', 'member', S, '"serviceAccount:${REF.email}"'],
   [/^google_compute_(instance|instance_template)$/, 'google_service_account', 'service_account.email', S, '.email'],
@@ -175,13 +205,21 @@ const RULES = [
   [/^azurerm_network_interface$/, 'azurerm_subnet', 'ip_configuration.subnet_id', S, '.id'],
   [/^azurerm_network_interface$/, 'azurerm_public_ip', 'ip_configuration.public_ip_address_id', S, '.id'],
   [/^azurerm_kubernetes_cluster$/, 'azurerm_subnet', 'default_node_pool.vnet_subnet_id', S, '.id'],
-  [/^azurerm_/, 'azurerm_subnet', 'subnet_id', S, '.id'],
+  [/^azurerm_(linux|windows)_(function|web)_app$/, 'azurerm_subnet', 'virtual_network_subnet_id', S, '.id'],
+  [/^azurerm_(postgresql|mysql)_flexible_server$/, 'azurerm_subnet', 'delegated_subnet_id', S, '.id'],
+  [/^azurerm_lb$/, 'azurerm_subnet', 'frontend_ip_configuration.subnet_id', S, '.id', frontend(...PUBLIC_FRONTEND)],
+  [/^azurerm_(bastion_host|firewall|virtual_network_gateway)$/, 'azurerm_subnet', 'ip_configuration.subnet_id', S, '.id'],
+  [/^azurerm_application_gateway$/, 'azurerm_subnet', 'gateway_ip_configuration.subnet_id', S, '.id'],
+  [/^azurerm_container_app_environment$/, 'azurerm_subnet', 'infrastructure_subnet_id', S, '.id'],
+  [/^azurerm_(subnet_[a-z_]+_association|private_endpoint|redis_cache|mssql_managed_instance|app_service_virtual_network_swift_connection|route_server|netapp_volume|mssql_virtual_network_rule)$/, 'azurerm_subnet', 'subnet_id', S, '.id'],
+  [/^azurerm_kubernetes_cluster_node_pool$/, 'azurerm_subnet', 'vnet_subnet_id', S, '.id'],
   [/^azurerm_(linux|windows)_virtual_machine$/, 'azurerm_network_interface', 'network_interface_ids', L, '.id'],
   [/^azurerm_subnet_network_security_group_association$/, 'azurerm_network_security_group', 'network_security_group_id', S, '.id'],
   [/^azurerm_network_interface_security_group_association$/, 'azurerm_network_security_group', 'network_security_group_id', S, '.id'],
   [/^azurerm_network_interface_security_group_association$/, 'azurerm_network_interface', 'network_interface_id', S, '.id'],
   [/^azurerm_network_security_rule$/, 'azurerm_network_security_group', 'network_security_group_name', S, '.name'],
-  [/^azurerm_storage_(container|queue|share|table)$/, 'azurerm_storage_account', 'storage_account_name', S, '.name'],
+  [/^azurerm_storage_container$/, 'azurerm_storage_account', 'storage_account_id', S, '.id', { replaces: ['storage_account_name'] }],
+  [/^azurerm_storage_(queue|share|table)$/, 'azurerm_storage_account', 'storage_account_name', S, '.name'],
   [/^azurerm_(linux|windows)_function_app$/, 'azurerm_storage_account', 'storage_account_name', S, '.name'],
   [/^azurerm_(linux|windows)_(function|web)_app$/, 'azurerm_service_plan', 'service_plan_id', S, '.id'],
   [/^azurerm_mssql_database$/, 'azurerm_mssql_server', 'server_id', S, '.id'],
@@ -190,17 +228,20 @@ const RULES = [
   [/^azurerm_role_assignment$/, 'azurerm_user_assigned_identity', 'principal_id', S, '.principal_id'],
   [/^azurerm_servicebus_(queue|topic)$/, 'azurerm_servicebus_namespace', 'namespace_id', S, '.id'],
   [/^azurerm_lb_(backend_address_pool|probe|rule)$/, 'azurerm_lb', 'loadbalancer_id', S, '.id'],
-  [/^azurerm_lb$/, 'azurerm_public_ip', 'frontend_ip_configuration.public_ip_address_id', S, '.id'],
+  [/^azurerm_lb$/, 'azurerm_public_ip', 'frontend_ip_configuration.public_ip_address_id', S, '.id', frontend(...INTERNAL_FRONTEND)],
   [/^azurerm_container_registry_/, 'azurerm_container_registry', 'container_registry_name', S, '.name'],
   [/^azurerm_application_insights$/, 'azurerm_log_analytics_workspace', 'workspace_id', S, '.id'],
-  [/^azurerm_/, 'azurerm_log_analytics_workspace', 'log_analytics_workspace_id', S, '.id'],
-  [/^azurerm_/, 'azurerm_resource_group', 'resource_group_name', S, '.name'],
+  [/^azurerm_kubernetes_cluster$/, 'azurerm_log_analytics_workspace', 'oms_agent.log_analytics_workspace_id', S, '.id'],
+  [/^azurerm_(monitor_diagnostic_setting|container_app_environment|log_analytics_saved_search)$/, 'azurerm_log_analytics_workspace', 'log_analytics_workspace_id', S, '.id'],
+  [/^azurerm_log_analytics_solution$/, 'azurerm_log_analytics_workspace', 'workspace_resource_id', S, '.id'],
+  // Nearly every resource lives in a resource group. Child resources are placed through their parent instead.
+  [/^azurerm_(?!(resource_group|role_assignment|role_definition|mssql_database|kubernetes_cluster_node_pool|monitor_diagnostic_setting|app_service_virtual_network_swift_connection)$|storage_(container|queue|share|table|blob)$|servicebus_(queue|topic|subscription)$|key_vault_(secret|key|certificate|access_policy)$|(postgresql|mysql)_flexible_server_|lb_|container_registry_(task|cache_rule|credential_set)|\w+_association$)/, 'azurerm_resource_group', 'resource_group_name', S, '.name'],
 ];
 
 /** Find how `from` should reference `to`. Returns a rule or null. */
 export function findRule(fromType, toType) {
-  for (const [re, to, attr, form, suffix] of RULES) {
-    if (to === toType && re.test(fromType)) return { attr, form, suffix };
+  for (const [re, to, attr, form, suffix, extra] of RULES) {
+    if (to === toType && re.test(fromType)) return { attr, form, suffix, ...extra };
   }
   return null;
 }
