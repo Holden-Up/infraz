@@ -18,6 +18,7 @@ Changes flow both ways between the diagram and the code.
   - Add resources from the palette.
   - Rename a resource: every reference to it is updated.
   - Edit arguments, move blocks between files, duplicate, delete.
+- **Documentation:** the book button (top right) shows samples for every resource in the palette and how to connect them, with a tab per cloud. It reopens on the last resource you viewed.
 - **Layers:** every resource sits on a layer (Network, Compute, Data, Security…). Create your own layers, recolour them, hide or lock them.
 - **Two sync modes:**
   - **Live:** diagram edits are written to the code immediately, and typing in the code redraws the diagram.
@@ -161,7 +162,8 @@ src/
   catalog.js        providers, categories, frames, connection rules, palette templates
   state.js          the sync engine: code / diagramBase / pendingOps / draft, undo and redo, layers
   diagram/          SVG canvas (pan, zoom, drag, connect, frames) and auto-layout
-  ui/               editor, explorer, completion, quick open, sidebar, inspector, menus and dialogs
+  ui/               editor, explorer, completion, quick open, sidebar, inspector, documentation, menus and dialogs
+  docs/             samples and connections shown by the documentation viewer, one file per cloud
   templates.js      starter projects for "New project"
   io/               folder, zip, drag-and-drop and GitHub import; save to disk; zip writer
 ```

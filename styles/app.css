@@ -470,6 +470,43 @@ kbd { padding: 1px 5px; border: 1px solid var(--border-strong); border-bottom-wi
 .dialog .dialog-error { color: var(--danger); font-size: 12px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 
+/* ------------------------------------------------------------------ documentation */
+.dialog.docs { width: min(1080px, 94vw); height: min(780px, 90vh); max-width: none; max-height: none; overflow: hidden; }
+.dialog.docs[open] { display: flex; flex-direction: column; }
+.docs-head { display: flex; align-items: center; gap: 9px; padding: 12px 12px 0 18px; }
+.docs-head > .ico { color: var(--accent); }
+.docs-head h3 { flex: 1; }
+.docs-tabs { display: flex; gap: 4px; padding: 6px 12px 0; border-bottom: 1px solid var(--border); overflow-x: auto; flex: none; }
+.docs-tabs button { display: flex; align-items: center; gap: 7px; padding: 8px 14px 10px; border: 0; background: none; color: var(--text-muted); border-bottom: 2px solid transparent; font-weight: 500; white-space: nowrap; }
+.docs-tabs button i { width: 8px; height: 8px; border-radius: 50%; background: var(--prov); }
+.docs-tabs button:hover { color: var(--text); }
+.docs-tabs button[aria-selected=true] { color: var(--text); border-bottom-color: var(--prov); }
+.docs-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr); }
+.docs-menu { overflow: auto; padding: 4px 8px 16px; border-right: 1px solid var(--border); }
+.docs-menu h4 { margin: 12px 8px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.docs-menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 7px; background: none; color: var(--text); text-align: left; }
+.docs-menu button .ico { flex: none; color: var(--cat); }
+.docs-menu button:hover { background: var(--panel-2); }
+.docs-menu button[aria-current=true] { background: color-mix(in srgb, var(--accent) 16%, transparent); font-weight: 600; }
+.docs-page { overflow: auto; padding: 18px 22px 28px; outline: none; }
+.docs-page h2 { margin: 0; font-size: 19px; }
+.docs-type { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 2px 0 8px; font-size: 12px; }
+.docs-type code { font-family: var(--font-mono); color: var(--text-muted); }
+.docs-type a { color: var(--accent); }
+.docs-page section > h4 { margin: 22px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
+.docs-code { margin-bottom: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--code-bg); overflow: hidden; }
+.docs-code > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; border-bottom: 1px solid var(--border); background: var(--panel-2); font-size: 12px; }
+.docs-code > header span { flex: 1; font-weight: 600; }
+.docs-code > header span small { font-weight: 400; color: var(--text-muted); }
+.docs-link { border: 0; padding: 0; background: none; color: var(--accent); font: 600 12px var(--font-mono); cursor: pointer; }
+.docs-link:hover { text-decoration: underline; }
+.docs-code pre { margin: 0; padding: 10px 12px; overflow-x: auto; font: 12.5px/1.6 var(--font-mono); font-variant-ligatures: none; tab-size: 2; }
+@media (max-width: 640px) {
+  .docs-body { grid-template-columns: 140px minmax(0, 1fr); }
+  .docs-menu button .ico { display: none; }
+  .docs-page { padding: 12px; }
+}
+
 /* ------------------------------------------------------------------ responsive */
 @media (max-width: 1100px) {
   .main { grid-template-columns: 230px minmax(0, 1fr) 290px; }

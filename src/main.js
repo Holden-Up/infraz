@@ -18,6 +18,7 @@ import {
   saveToDirectory, removeFromDirectory, downloadZip, download, META_FILE,
 } from './io/importers.js';
 import { fromGitHub } from './io/github.js';
+import { openDocs } from './ui/docs.js';
 
 const LS = {
   get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
@@ -73,6 +74,7 @@ class App {
         <div class="brand">${I('logo', 22)}<span class="brand-name">Infraz</span><span class="proj" title="Project"></span></div>
         <div class="tb-group">
           <button class="btn" id="btn-open">${I('folderOpen', 16)}<span>Open</span>${I('chevronDown', 13)}</button>
+          <button class="btn primary" id="btn-save">${I('save', 15)}<span>Save</span>${I('chevronDown', 13)}</button>
         </div>
         <div class="tb-group sync-group">
           <div class="seg" id="sync-mode" role="radiogroup" aria-label="Sync mode">
@@ -93,9 +95,9 @@ class App {
           <button data-view="code" title="Code only (3)">${I('code', 15)}</button>
         </div>
         <button class="icon-btn" id="btn-orient" title="Side by side / stacked">${I('splitV', 17)}</button>
-        <button class="btn primary" id="btn-save">${I('save', 15)}<span>Save</span>${I('chevronDown', 13)}</button>
         <button class="icon-btn" id="btn-theme" title="Toggle theme">${I('moon', 17)}</button>
         <button class="icon-btn" id="btn-inspector" title="Toggle properties panel">${I('info', 17)}</button>
+        <button class="icon-btn" id="btn-docs" title="Documentation: samples and connections" aria-label="Documentation">${I('book', 18)}</button>
       </header>
       <main class="main">
         <aside class="sidebar"></aside>
@@ -156,6 +158,7 @@ class App {
     this.$('#view-mode').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b) this.setView(b.dataset.view); });
     this.$('#btn-orient').addEventListener('click', () => { this.orient = this.orient === 'h' ? 'v' : 'h'; LS.set('infraz:orient', this.orient); this.applyLayout(); });
     this.$('#btn-theme').addEventListener('click', () => this.toggleTheme());
+    this.$('#btn-docs').addEventListener('click', () => openDocs());
     this.$('#btn-inspector').addEventListener('click', () => this.toggleInspector());
     this.$('#btn-containment').addEventListener('click', (e) => {
       this.canvas.opts.containment = !this.canvas.opts.containment;
